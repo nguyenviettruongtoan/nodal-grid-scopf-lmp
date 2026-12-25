@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>nodal-grid-scopf-lmp | Interactive Wholesale Electricity Market Explorer</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root {
+    --bg: #0b1220; --card: #121b2e; --border: #22304d;
+    --text: #e6edf7; --muted: #93a4c3; --accent: #38bdf8;
+    --green: #10b981; --orange: #f59e0b; --red: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 18px 26px; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; background: #0f172a; }
+  header h1 { margin: 0; font-size: 1.25rem; letter-spacing: 0.2px; }
+  header p { margin: 3px 0 0; font-size: 0.85rem; color: var(--muted); }
+  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  select { background: var(--card); color: var(--text); border: 1px solid var(--border); padding: 7px 12px; border-radius: 6px; font-size: 0.88rem; cursor: pointer; }
+  main { max-width: 1420px; margin: 0 auto; padding: 18px 22px 40px; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .kpi .lbl { font-size: 0.76rem; text-transform: uppercase; color: var(--muted); letter-spacing: 0.6px; }
+  .kpi .val { font-size: 1.45rem; font-weight: 700; margin-top: 4px; color: var(--accent); }
+  .kpi .sub { font-size: 0.78rem; color: var(--muted); margin-top: 3px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 16px; margin-bottom: 16px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .card h2 { margin: 0 0 8px; font-size: 0.98rem; color: #dbeafe; }
+  .plot { width: 100%; height: 370px; }
+  footer { text-align: center; color: var(--muted); font-size: 0.8rem; padding: 14px; border-top: 1px solid var(--border); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>nodal-grid-scopf-lmp &middot; Two-Settlement Electricity Market &amp; C++17 SC-OPF Lab</h1>
+    <p>IEEE 30-Bus Nodal LMP Decomposition &middot; Conformalized Copula Scenarios &middot; CVaR SC-OPF &middot; BESS Arbitrage</p>
+  </div>
+  <div class="controls">
+    <label for="regimeSel" style="font-size:0.84rem;color:var(--muted)">Regime:</label>
+    <select id="regimeSel">
+      <option value="stress" selected>Stress Regime (Wind Ramp + N-1 Outages)</option>
+      <option value="normal">Normal Regime (120 Rolling Days)</option>
+    </select>
+    <label for="policySel" style="font-size:0.84rem;color:var(--muted)">Replay Policy:</label>
+    <select id="policySel">
+      <option value="Stoch-CVaR-DA" selected>Stoch-CVaR-DA (&beta;=0.35)</option>
+      <option value="Stoch-Exp-DA">Stoch-Exp-DA (&beta;=0.00)</option>
+      <option value="Reserve-DA">Reserve-DA (2&sigma;)</option>
+      <option value="Det-DA">Det-DA (Point Forecast)</option>
+    </select>
+  </div>
+</header>
+<main>
+  <section class="kpi-grid" id="kpiGrid"></section>
+  <div class="grid-2">
+    <div class="card"><h2>24-Hour Real-Time Dispatch, BESS Cycling &amp; Mean Nodal LMP</h2><div id="dispatchPlot" class="plot"></div></div>
+    <div class="card"><h2>IEEE 30-Bus Peak-Hour Nodal LMP &amp; Line Thermal Utilization (h=18)</h2><div id="gridPlot" class="plot"></div></div>
+  </div>
+  <div class="grid-2">
+    <div class="card"><h2>Policy Cost vs Tail Risk (CVaR&#8329;&#8325;) across Selected Regime</h2><div id="policyPlot" class="plot"></div></div>
+    <div class="card"><h2>CVaR Risk-Aversion Frontier (&beta; Sweep) &amp; Thermal Bottleneck Rent</h2><div id="frontierPlot" class="plot"></div></div>
+  </div>
+  <div class="grid-2">
+    <div class="card"><h2>C++17 vs Python N-1 Contingency Screening Scaling</h2><div id="cppN1Plot" class="plot"></div></div>
+    <div class="card"><h2>Single-Hour DC-OPF: C++17 ADMM (Cold/Warm) vs Python &amp; HiGHS</h2><div id="cppAdmmPlot" class="plot"></div></div>
+  </div>
+</main>
+<footer>Generated directly from reproducible local experiments &middot; Nguyen Viet Truong Toan (nvttlearncode) &middot; MIT License</footer>
+<script>
+const DATA = {"summary":{"normal":{"vss_cvar":-443.2,"evpi":1877.6,"policies":{"Det-DA":{"cost":109209.6,"cost_lo":106943.0,"cost_hi":111470.1,"cvar95":133361.7,"shed":0.0,"shed_rate":0.0,"curt":0.0,"bess_arb":623.2,"cong_rent":192.2,"lmp_mean":33.65,"lmp_peak":44.9},"Reserve-DA":{"cost":109190.6,"cost_lo":106922.9,"cost_hi":111457.0,"cvar95":133190.1,"shed":0.0,"shed_rate":0.0,"curt":0.0,"bess_arb":595.8,"cong_rent":192.2,"lmp_mean":33.62,"lmp_peak":44.6},"Stoch-Exp-DA":{"cost":109319.8,"cost_lo":107073.5,"cost_hi":111544.8,"cvar95":133436.5,"shed":0.0,"shed_rate":0.0,"curt":0.0,"bess_arb":665.9,"cong_rent":170.6,"lmp_mean":32.27,"lmp_peak":43.6},"Stoch-CVaR-DA":{"cost":109652.7,"cost_lo":107464.5,"cost_hi":111829.8,"cvar95":132853.0,"shed":0.0,"shed_rate":0.0,"curt":0.0,"bess_arb":546.4,"cong_rent":170.6,"lmp_mean":27.96,"lmp_peak":37.9},"Perfect-Info":{"cost":107442.2,"cost_lo":105239.9,"cost_hi":109650.0,"cvar95":131448.1,"shed":0.0,"shed_rate":0.0,"curt":0.0,"bess_arb":224.2,"cong_rent":124.8,"lmp_mean":31.65,"lmp_peak":38.9}}},"stress":{"vss_cvar":2500.6,"evpi":5667.2,"policies":{"Det-DA":{"cost":146396.4,"cost_lo":142795.9,"cost_hi":150222.7,"cvar95":187196.2,"shed":0.0,"shed_rate":0.0,"curt":0.0,"bess_arb":3429.6,"cong_rent":1250.5,"lmp_mean":49.43,"lmp_peak":88.1},"Reserve-DA":{"cost":146050.6,"cost_lo":142448.7,"cost_hi":149883.0,"cvar95":186953.4,"shed":0.0,"shed_rate":0.0,"curt":0.0,"bess_arb":3312.8,"cong_rent":1379.5,"lmp_mean":49.54,"lmp_peak":88.3},"Stoch-Exp-DA":{"cost":144745.5,"cost_lo":141204.6,"cost_hi":148461.6,"cvar95":183440.2,"shed":0.0,"shed_rate":0.0,"curt":0.0,"bess_arb":2651.6,"cong_rent":1420.8,"lmp_mean":44.77,"lmp_peak":79.3},"Stoch-CVaR-DA":{"cost":143895.8,"cost_lo":140687.2,"cost_hi":147229.1,"cvar95":177887.0,"shed":0.0,"shed_rate":0.0,"curt":0.42,"bess_arb":2203.8,"cong_rent":1530.9,"lmp_mean":38.1,"lmp_peak":70.1},"Perfect-Info":{"cost":139078.2,"cost_lo":135907.5,"cost_hi":142343.7,"cvar95":170017.4,"shed":0.0,"shed_rate":0.0,"curt":0.0,"bess_arb":1635.4,"cong_rent":1201.8,"lmp_mean":43.2,"lmp_peak":68.2}}}},"frontier":[{"beta":0.0,"norm_cost":117746.8,"stress_cost":143694.3,"stress_cvar95":177530.9,"stress_shed":0.0},{"beta":0.15,"norm_cost":117766.8,"stress_cost":142607.4,"stress_cvar95":175187.7,"stress_shed":0.0},{"beta":0.35,"norm_cost":118071.5,"stress_cost":141388.6,"stress_cvar95":171423.2,"stress_shed":0.0},{"beta":0.6,"norm_cost":118589.6,"stress_cost":140585.8,"stress_cvar95":169703.1,"stress_shed":0.0},{"beta":0.85,"norm_cost":118779.4,"stress_cost":140272.6,"stress_cvar95":168855.4,"stress_shed":0.0}],"bottleneck":[{"scale":0.75,"cong_rent":226924.1,"lmp_std":50.65,"bess_arb":2491.2,"curt":0.0},{"scale":0.85,"cong_rent":35348.0,"lmp_std":7.1,"bess_arb":787.5,"curt":0.0},{"scale":1.0,"cong_rent":0.0,"lmp_std":0.0,"bess_arb":399.1,"curt":0.0},{"scale":1.15,"cong_rent":0.0,"lmp_std":0.0,"bess_arb":410.8,"curt":0.0}],"cpp":{"n1":[{"net":"IEEE-30","lines":41,"cpp_ms":0.328,"py_ms":29.92,"speedup":91.4,"mchk":555.8},{"net":"Meshed-57","lines":106,"cpp_ms":1.242,"py_ms":55.68,"speedup":44.8,"mchk":1075.0},{"net":"Meshed-118","lines":225,"cpp_ms":4.27,"py_ms":123.66,"speedup":29.0,"mchk":1416.4},{"net":"Meshed-200","lines":385,"cpp_ms":12.832,"py_ms":236.55,"speedup":18.4,"mchk":1382.6},{"net":"Meshed-300","lines":582,"cpp_ms":28.835,"py_ms":494.64,"speedup":17.2,"mchk":1407.2}],"admm":[{"net":"IEEE-30","py_ms":45.67,"cpp_cold_ms":2.287,"cpp_warm_ms":0.416,"highs_ms":3.392,"warm_iters":150,"cold_iters":825},{"net":"Meshed-57","py_ms":48.72,"cpp_cold_ms":12.095,"cpp_warm_ms":1.565,"highs_ms":10.71,"warm_iters":75,"cold_iters":750},{"net":"Meshed-118","py_ms":77.64,"cpp_cold_ms":45.986,"cpp_warm_ms":7.887,"highs_ms":62.473,"warm_iters":75,"cold_iters":550}]},"forecast":{"normal":{"cop_crps":8.75,"ind_crps":8.78,"cop_ramp":9.57,"ind_ramp":9.76,"cop_es":53.81,"ind_es":54.38,"cop_cov90":76.9},"stress":{"cop_crps":15.34,"ind_crps":15.05,"cop_ramp":11.87,"ind_ramp":12.1,"cop_es":91.11,"ind_es":90.25,"cop_cov90":64.6}},"replay":{"network":{"name":"IEEE-30","n_buses":30,"n_lines":41,"bus_xy":[[0.0,4.0],[1.4,3.6],[0.4,2.8],[1.5,2.7],[3.2,3.7],[2.6,2.6],[3.8,3.1],[3.8,2.2],[3.0,1.9],[3.5,1.4],[2.4,1.7],[1.5,1.7],[0.5,1.8],[0.8,1.0],[1.6,0.9],[2.2,1.2],[2.9,1.1],[1.8,0.3],[2.5,0.3],[3.1,0.6],[3.9,0.9],[4.3,1.3],[2.4,-0.3],[3.7,0.1],[4.4,0.4],[4.9,0.1],[4.8,1.1],[4.1,2.0],[5.4,1.4],[5.5,0.7]],"from_bus":[0,0,1,2,1,1,3,4,5,5,5,5,8,8,3,11,11,11,11,13,15,14,17,18,9,9,9,9,20,14,21,22,23,24,24,27,26,26,28,7,5],"to_bus":[1,2,3,3,4,5,5,6,6,7,8,9,10,9,11,12,13,14,15,14,16,17,18,19,19,16,20,21,21,22,23,23,24,25,26,26,28,29,29,27,27],"gen_bus":[0,1,12,21,22,26],"ren_bus":[9,23,6,18],"ren_type":["wind","wind","solar","solar"],"bess_bus":[4,11,23]},"replays":{"normal":{"regime":"normal","seed":101,"day_idx":109,"outage_line":9,"outage_start":13,"load_total_24h":[174.38,173.82,171.44,170.37,182.47,188.89,192.31,217.96,220.13,225.82,225.72,223.42,219.16,215.76,225.35,231.71,244.35,265.51,269.93,275.38,270.22,248.55,229.88,217.61],"wind_avail_24h":[47.41,68.53,45.57,55.7,56.93,64.75,62.81,66.6,66.24,69.15,64.57,63.77,71.08,70.56,48.27,48.45,64.12,63.46,64.66,48.95,38.82,59.51,65.93,73.55],"solar_avail_24h":[0.0,0.0,0.0,0.0,0.0,0.0,3.17,11.79,21.03,28.11,32.7,43.84,39.9,35.39,39.44,31.99,19.59,11.13,5.34,0.0,0.0,0.0,0.0,0.0],"policies":{"Det-DA":{"total_cost":95522.54,"shed_mwh":0.0,"curt_mwh":0.0,"bess_arb_profit":154.39,"congestion_rent":2869.73,"thermal_24h":[135.0,134.48,127.82,114.67,126.02,129.36,135.0,135.0,132.87,135.0,135.0,116.4,108.18,117.03,129.27,147.26,160.64,190.92,199.93,202.26,210.0,187.79,164.97,144.06],"bess_net_24h":[-8.04,-29.2,-1.94,0.0,-0.48,-5.21,-8.67,4.57,0.0,-6.44,-6.55,-0.59,0.0,-7.22,8.37,4.01,0.0,0.0,0.0,24.17,21.4,1.25,-1.02,0.0],"bess_soc_total_24h":[94.39,121.25,123.04,123.04,123.48,128.27,136.25,131.28,131.28,137.2,143.22,143.77,143.77,150.41,141.32,136.96,136.96,136.96,136.96,110.68,87.42,86.06,87.0,87.0],"shed_24h":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"curt_24h":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"lmp_mean_24h":[16.8,16.8,16.8,16.8,16.8,16.8,16.8,23.12,16.8,16.8,16.8,16.8,16.8,16.8,23.12,23.12,21.7,21.7,21.7,28.72,28.72,23.12,21.7,21.7],"lmp_bus_peak_hour":[21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7],"lmp_bus_mean":[19.29,19.28,19.29,19.29,19.28,19.27,19.27,21.88,19.45,19.54,19.45,19.49,19.49,19.53,19.56,19.52,19.54,19.56,19.55,19.55,19.61,19.63,19.7,19.88,20.58,20.58,21.03,21.88,21.03,21.03],"line_util_peak_hour":[0.556,0.328,0.485,0.307,0.45,0.602,0.494,0.105,0.252,0.0,0.087,0.09,0.0,0.087,0.323,0.077,0.151,0.224,0.006,0.064,0.173,0.078,0.07,0.308,0.34,0.39,0.253,0.089,0.252,0.141,0.048,0.27,0.341,0.17,0.196,0.148,0.291,0.337,0.178,0.852,1.105]},"Reserve-DA":{"total_cost":95534.73,"shed_mwh":0.0,"curt_mwh":0.0,"bess_arb_profit":154.39,"congestion_rent":2869.73,"thermal_24h":[135.0,126.98,135.0,114.67,126.02,124.14,135.0,132.42,135.0,135.0,131.33,115.81,109.82,125.32,129.92,147.26,160.64,190.92,199.93,205.84,206.42,187.79,163.95,145.07],"bess_net_24h":[-8.04,-21.69,-9.12,0.0,-0.48,0.0,-8.67,7.15,-2.13,-6.44,-2.88,0.0,-1.64,-15.52,7.71,4.01,0.0,0.0,0.0,20.59,24.99,1.25,0.0,-1.02],"bess_soc_total_24h":[94.39,114.35,122.74,122.74,123.18,123.18,131.16,123.38,125.34,131.27,133.92,133.92,135.43,149.7,141.32,136.96,136.96,136.96,136.96,114.58,87.42,86.06,86.06,87.0],"shed_24h":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"curt_24h":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"lmp_mean_24h":[16.8,16.8,16.8,16.8,16.8,16.8,16.8,23.12,16.8,16.8,16.8,16.8,16.8,16.8,23.12,23.12,21.7,21.7,21.7,28.72,28.72,23.12,21.7,21.7],"lmp_bus_peak_hour":[21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7],"lmp_bus_mean":[19.29,19.28,19.29,19.29,19.28,19.27,19.27,21.88,19.45,19.54,19.45,19.49,19.49,19.53,19.56,19.52,19.54,19.56,19.55,19.55,19.61,19.63,19.7,19.88,20.58,20.58,21.03,21.88,21.03,21.03],"line_util_peak_hour":[0.556,0.328,0.485,0.307,0.45,0.602,0.494,0.105,0.252,0.0,0.087,0.09,0.0,0.087,0.323,0.077,0.151,0.224,0.006,0.064,0.173,0.078,0.07,0.308,0.34,0.39,0.253,0.089,0.252,0.141,0.048,0.27,0.341,0.17,0.196,0.148,0.291,0.337,0.178,0.852,1.105]},"Stoch-Exp-DA":{"total_cost":96817.82,"shed_mwh":0.0,"curt_mwh":0.0,"bess_arb_profit":0.0,"congestion_rent":282.78,"thermal_24h":[126.96,117.75,125.88,117.75,125.54,124.14,126.33,135.0,135.0,128.56,128.45,122.13,117.75,115.63,137.64,151.27,161.96,190.92,199.93,208.66,210.0,189.04,163.95,155.02],"bess_net_24h":[0.0,-12.46,0.0,-3.08,0.0,0.0,0.0,4.57,-2.13,0.0,0.0,-6.32,-9.57,-5.82,0.0,0.0,-1.32,0.0,0.0,17.77,21.4,0.0,0.0,-10.96],"bess_soc_total_24h":[87.0,98.47,98.47,101.3,101.3,101.3,101.3,96.33,98.29,98.29,98.29,104.11,112.92,118.27,118.27,118.27,119.49,119.49,119.49,100.18,76.91,76.91,76.91,87.0],"shed_24h":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"curt_24h":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"lmp_mean_24h":[16.8,16.8,16.8,16.8,16.8,16.8,16.8,23.12,16.8,16.8,16.8,16.8,16.8,16.8,21.7,21.7,16.8,21.7,21.7,23.08,23.12,21.7,21.7,16.8],"lmp_bus_peak_hour":[21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7],"lmp_bus_mean":[18.76,18.76,18.76,18.76,18.76,18.75,18.75,19.01,18.77,18.78,18.77,18.78,18.78,18.78,18.78,18.78,18.78,18.78,18.78,18.78,18.79,18.79,18.8,18.82,18.88,18.88,18.93,19.01,18.93,18.93],"line_util_peak_hour":[0.556,0.328,0.485,0.307,0.45,0.602,0.494,0.105,0.252,0.0,0.087,0.09,0.0,0.087,0.323,0.077,0.151,0.224,0.006,0.064,0.173,0.078,0.07,0.308,0.34,0.39,0.253,0.089,0.252,0.141,0.048,0.27,0.341,0.17,0.196,0.148,0.291,0.337,0.178,0.852,1.105]},"Stoch-CVaR-DA":{"total_cost":98522.67,"shed_mwh":0.0,"curt_mwh":0.0,"bess_arb_profit":-0.0,"congestion_rent":282.78,"thermal_24h":[126.96,117.75,125.88,117.75,125.54,124.14,126.33,135.9,132.87,128.56,128.45,117.75,117.75,117.75,137.64,151.27,160.64,190.92,199.93,208.66,210.0,189.04,163.95,159.67],"bess_net_24h":[0.0,-12.46,0.0,-3.08,0.0,0.0,0.0,3.67,0.0,0.0,0.0,-1.94,-9.57,-7.94,0.0,0.0,0.0,0.0,0.0,17.77,21.4,0.0,0.0,-15.62],"bess_soc_total_24h":[87.0,98.47,98.47,101.3,101.3,101.3,101.3,97.31,97.31,97.31,97.31,99.09,107.9,115.21,115.21,115.21,115.21,115.21,115.21,95.9,72.63,72.63,72.63,87.0],"shed_24h":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"curt_24h":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"lmp_mean_24h":[16.8,16.8,16.8,16.8,16.8,16.8,16.8,23.12,16.8,16.8,16.8,16.8,16.8,16.8,21.7,16.8,16.8,16.8,21.7,23.08,23.12,16.8,16.8,16.8],"lmp_bus_peak_hour":[21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7,21.7],"lmp_bus_mean":[17.94,17.94,17.94,17.94,17.94,17.94,17.94,18.19,17.96,17.97,17.96,17.96,17.96,17.96,17.97,17.96,17.96,17.97,17.97,17.97,17.97,17.97,17.98,18.0,18.07,18.07,18.11,18.19,18.11,18.11],"line_util_peak_hour":[0.556,0.328,0.485,0.307,0.45,0.602,0.494,0.105,0.252,0.0,0.087,0.09,0.0,0.087,0.323,0.077,0.151,0.224,0.006,0.064,0.173,0.078,0.07,0.308,0.34,0.39,0.253,0.089,0.252,0.141,0.048,0.27,0.341,0.17,0.196,0.148,0.291,0.337,0.178,0.852,1.105]}}},"stress":{"regime":"stress","seed":101,"day_idx":93,"outage_line":9,"outage_start":15,"load_total_24h":[199.82,188.67,184.89,181.38,185.92,191.83,204.98,224.52,238.27,252.92,259.27,251.86,248.47,261.88,268.56,283.39,303.1,308.46,331.8,323.3,309.09,280.35,236.78,234.79],"wind_avail_24h":[28.29,43.9,38.59,40.76,43.63,57.4,38.0,33.17,24.73,20.62,28.73,26.21,21.4,21.3,40.09,37.59,0.0,0.0,0.0,0.0,0.0,1.26,0.0,0.0],"solar_avail_24h":[0.0,0.0,0.0,0.0,0.0,0.0,2.58,10.61,19.96,30.46,38.92,45.22,46.33,45.44,40.3,34.42,24.97,15.81,7.03,0.0,0.0,0.0,0.0,0.0],"policies":{"Det-DA":{"total_cost":163794.93,"shed_mwh":0.0,"curt_mwh":0.0,"bess_arb_profit":1836.17,"congestion_rent":32784.8,"thermal_24h":[172.04,162.39,163.38,150.97,159.95,156.33,164.41,179.68,187.81,192.81,186.68,196.41,189.33,193.14,188.17,213.73,265.25,281.78,305.41,294.67,299.73,276.36,239.99,245.51],"bess_net_24h":[-0.51,-17.62,-17.08,-10.35,-17.65,-21.9,0.0,1.06,5.77,9.03,4.93,-15.99,-8.58,2.0,0.0,-2.37,12.88,10.88,19.35,28.63,9.36,2.73,-3.2,-10.72],"bess_soc_total_24h":[87.47,103.68,119.39,128.91,145.15,165.3,165.3,164.15,157.88,148.06,142.7,157.4,165.3,163.12,163.12,165.3,151.3,139.48,118.45,87.33,77.15,74.19,77.14,87.0],"shed_24h":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"curt_24h":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"lmp_mean_24h":[41.85,41.85,41.85,41.85,41.85,41.85,41.85,52.72,52.72,52.72,52.72,41.85,41.85,62.55,59.4,75.17,88.52,88.52,88.52,88.52,88.52,88.52,79.53,72.42],"lmp_bus_peak_hour":[70.62,70.54,70.86,70.91,70.33,70.11,70.2,150.27,75.67,78.59,75.67,77.04,77.04,78.2,79.1,77.7,78.32,78.92,78.81,78.76,80.52,81.07,83.31,89.0,110.51,110.51,124.2,150.27,124.2,124.2],"lmp_bus_mean":[54.5,54.47,54.59,54.61,54.39,54.31,54.34,84.12,56.38,57.46,56.38,56.89,56.89,57.32,57.65,57.13,57.36,57.58,57.55,57.52,58.18,58.38,59.22,61.33,69.33,69.33,74.42,84.12,74.42,74.42],"line_util_peak_hour":[0.565,0.319,0.453,0.294,0.508,0.624,0.676,0.158,0.317,0.0,0.159,0.164,0.0,0.159,0.0,0.923,0.325,0.745,0.464,0.133,0.494,0.476,0.285,0.094,0.168,0.002,0.093,0.028,0.522,0.315,0.22,0.148,0.041,0.203,0.133,0.048,0.345,0.397,0.207,1.068,1.15]},"Reserve-DA":{"total_cost":163433.89,"shed_mwh":0.0,"curt_mwh":0.0,"bess_arb_profit":1719.24,"congestion_rent":33367.86,"thermal_24h":[172.04,162.39,163.38,150.97,151.24,165.03,164.41,180.74,187.81,192.81,191.62,174.32,180.75,191.55,210.0,218.48,260.31,288.26,300.77,300.89,303.05,274.79,236.82,243.11],"bess_net_24h":[-0.51,-17.62,-17.08,-10.35,-8.95,-30.61,0.0,0.0,5.77,9.03,0.0,6.11,0.0,3.59,-21.83,-7.11,17.82,4.39,23.99,22.41,6.04,4.3,-0.04,-8.32],"bess_soc_total_24h":[87.47,103.68,119.39,128.91,137.14,165.3,165.3,165.3,159.03,149.21,149.21,142.57,142.57,138.67,158.75,165.3,145.93,141.15,115.08,90.71,84.15,79.48,79.51,87.0],"shed_24h":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"curt_24h":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"lmp_mean_24h":[41.85,41.85,41.85,41.85,41.85,41.85,41.85,59.4,59.4,59.4,59.4,59.4,59.4,59.4,47.51,73.4,87.26,87.26,87.26,87.26,87.26,87.26,78.46,71.43],"lmp_bus_peak_hour":[68.73,68.65,68.98,69.03,68.43,68.2,68.29,151.19,73.96,76.98,73.96,75.38,75.38,76.58,77.5,76.06,76.7,77.32,77.21,77.15,78.97,79.54,81.87,87.76,110.03,110.03,124.2,151.19,124.2,124.2],"lmp_bus_mean":[55.86,55.83,55.95,55.97,55.75,55.66,55.7,86.0,57.77,58.87,57.77,58.29,58.29,58.73,59.06,58.53,58.77,59.0,58.96,58.94,59.6,59.81,60.66,62.81,70.95,70.95,76.13,86.0,76.13,76.13],"line_util_peak_hour":[0.569,0.316,0.441,0.291,0.526,0.611,0.668,0.2,0.342,0.0,0.115,0.119,0.0,0.115,0.008,0.923,0.296,0.65,0.417,0.091,0.423,0.454,0.264,0.11,0.183,0.045,0.018,0.098,0.633,0.169,0.02,0.002,0.207,0.203,0.033,0.048,0.345,0.397,0.207,1.068,1.15]},"Stoch-Exp-DA":{"total_cost":164293.42,"shed_mwh":0.0,"curt_mwh":0.0,"bess_arb_profit":3073.01,"congestion_rent":37234.98,"thermal_24h":[171.25,163.36,154.65,153.42,155.81,165.69,165.33,180.74,193.58,201.85,191.62,180.43,180.75,195.14,188.17,211.37,259.9,292.65,307.76,299.43,300.22,279.09,236.89,231.0],"bess_net_24h":[0.27,-18.59,-8.35,-12.79,-13.51,-31.26,-0.92,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,18.23,0.0,17.0,23.88,8.86,0.0,-0.11,3.79],"bess_soc_total_24h":[86.7,103.81,111.49,123.26,135.69,164.45,165.3,165.3,165.3,165.3,165.3,165.3,165.3,165.3,165.3,165.3,145.48,145.48,127.0,101.05,91.42,91.42,91.51,87.0],"shed_24h":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"curt_24h":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"lmp_mean_24h":[28.91,21.7,21.7,21.7,21.7,21.7,21.7,59.4,59.4,59.4,59.4,59.4,59.4,59.4,59.4,75.17,83.37,79.53,83.37,83.37,83.37,79.53,75.17,68.11],"lmp_bus_peak_hour":[62.89,62.8,63.17,63.23,62.55,62.31,62.4,154.03,68.67,72.0,68.67,70.24,70.24,71.56,72.59,70.99,71.7,72.38,72.26,72.2,74.21,74.84,77.41,83.92,108.54,108.54,124.2,154.03,124.2,124.2],"lmp_bus_mean":[48.5,48.46,48.6,48.62,48.37,48.28,48.32,82.13,50.63,51.86,50.63,51.21,51.21,51.7,52.08,51.49,51.75,52.0,51.96,51.93,52.67,52.91,53.86,56.26,65.34,65.34,71.12,82.13,71.12,71.12],"line_util_peak_hour":[0.555,0.33,0.49,0.305,0.462,0.647,0.636,0.063,0.262,0.0,0.206,0.212,0.0,0.206,0.111,0.923,0.31,0.697,0.403,0.112,0.402,0.423,0.232,0.133,0.203,0.059,0.114,0.014,0.501,0.277,0.266,0.11,0.043,0.203,0.217,0.048,0.345,0.397,0.207,1.068,1.15]},"Stoch-CVaR-DA":{"total_cost":159521.29,"shed_mwh":0.0,"curt_mwh":0.0,"bess_arb_profit":2716.45,"congestion_rent":36454.77,"thermal_24h":[174.11,158.62,158.68,158.22,149.56,165.86,164.41,176.61,191.23,199.6,183.72,175.8,184.42,187.97,201.95,218.48,267.16,292.65,302.42,307.7,278.66,279.09,248.62,240.62],"bess_net_24h":[-2.58,-13.85,-12.38,-17.6,-7.27,-31.43,0.0,4.13,2.35,2.25,7.9,4.63,-3.67,7.18,-13.77,-7.11,10.97,0.0,22.35,15.61,30.43,0.0,-11.84,-5.84],"bess_soc_total_24h":[89.37,102.11,113.5,129.69,136.38,165.3,165.3,160.81,158.26,155.81,147.23,142.19,145.58,137.77,150.45,156.99,145.06,145.06,120.77,103.81,70.74,70.74,81.63,87.0],"shed_24h":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"curt_24h":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"lmp_mean_24h":[21.7,21.7,21.7,21.7,21.7,21.7,41.85,56.75,56.75,56.75,56.75,56.75,45.27,56.75,45.27,71.92,79.53,79.53,79.53,79.53,79.53,79.53,64.83,64.83],"lmp_bus_peak_hour":[57.12,57.02,57.43,57.49,56.75,56.48,56.59,156.84,63.45,67.09,63.45,65.16,65.16,66.61,67.73,65.98,66.77,67.51,67.38,67.31,69.51,70.2,73.01,80.14,107.06,107.06,124.2,156.84,124.2,124.2],"lmp_bus_mean":[46.01,45.98,46.11,46.13,45.89,45.8,45.84,78.94,48.1,49.3,48.1,48.67,48.67,49.15,49.52,48.94,49.2,49.44,49.4,49.37,50.1,50.33,51.26,53.61,62.5,62.5,68.16,78.94,68.16,68.16],"line_util_peak_hour":[0.569,0.315,0.44,0.29,0.527,0.612,0.679,0.199,0.341,0.0,0.126,0.13,0.0,0.126,0.026,0.923,0.312,0.702,0.45,0.114,0.473,0.474,0.284,0.095,0.169,0.012,0.028,0.069,0.587,0.242,0.08,0.075,0.148,0.203,0.026,0.048,0.345,0.397,0.207,1.068,1.15]}}}}}};
+const LAYOUT_BASE = {
+  paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(15,23,42,0.55)",
+  font: { color: "#dbeafe", size: 11 },
+  margin: { l: 55, r: 52, t: 18, b: 42 },
+  xaxis: { gridcolor: "#1e293b", zerolinecolor: "#334155" },
+  yaxis: { gridcolor: "#1e293b", zerolinecolor: "#334155" }
+};
+
+function renderAll() {
+  const reg = document.getElementById("regimeSel").value;
+  const pol = document.getElementById("policySel").value;
+  const rs = DATA.summary[reg];
+  const ps = rs.policies[pol];
+  const det = rs.policies["Det-DA"];
+  const fc = DATA.forecast[reg];
+
+  const costDiffPct = (100 * (ps.cost - det.cost) / det.cost).toFixed(1);
+  const kpis = [
+    ["Mean System Cost", "$" + (ps.cost/1000).toFixed(1) + "k/d", (pol === "Det-DA" ? "Deterministic baseline" : (costDiffPct + "% vs Det-DA"))],
+    ["Tail Risk (CVaR 95%)", "$" + (ps.cvar95/1000).toFixed(1) + "k/d", "95th-pct worst-day cost"],
+    ["Unserved Shedding", ps.shed.toFixed(2) + " MWh/d", "Shed event rate: " + ps.shed_rate + "%"],
+    ["BESS Arbitrage Profit", "$" + ps.bess_arb.toFixed(0) + "/d", "Congestion rent: $" + ps.cong_rent.toFixed(0) + "/d"],
+    ["Value of Stoch. (VSS)", "$" + rs.vss_cvar.toFixed(0) + "/d", "EVPI: $" + rs.evpi.toFixed(0) + "/d"],
+    ["C++17 Max N-1 Speedup", DATA.cpp.n1[DATA.cpp.n1.length-1].speedup + "x", "300-bus: " + DATA.cpp.n1[DATA.cpp.n1.length-1].mchk + " Mchk/s"]
+  ];
+  document.getElementById("kpiGrid").innerHTML = kpis.map(k =>
+    `<div class="kpi"><div class="lbl">${k[0]}</div><div class="val">${k[1]}</div><div class="sub">${k[2]}</div></div>`
+  ).join("");
+
+  // 1. Dispatch Replay
+  const rep = DATA.replay.replays[reg] || DATA.replay.replays["stress"];
+  const rp = rep.policies[pol];
+  const hrs = Array.from({length: 24}, (_, i) => i);
+  const renUsed = hrs.map(h => Math.max(0, rep.wind_avail_24h[h] + rep.solar_avail_24h[h] - rp.curt_24h[h]));
+  const bessDis = rp.bess_net_24h.map(v => Math.max(0, v));
+  const bessCh = rp.bess_net_24h.map(v => Math.min(0, v));
+  const tracesDisp = [
+    { x: hrs, y: rp.thermal_24h, name: "Thermal", type: "bar", marker: {color: "#3b82f6"} },
+    { x: hrs, y: renUsed, name: "Wind+Solar", type: "bar", marker: {color: "#10b981"} },
+    { x: hrs, y: bessDis, name: "BESS Disch", type: "bar", marker: {color: "#f59e0b"} },
+    { x: hrs, y: rp.shed_24h, name: "Load Shed", type: "bar", marker: {color: "#ef4444"} },
+    { x: hrs, y: bessCh, name: "BESS Charge", type: "bar", marker: {color: "#a855f7"} },
+    { x: hrs, y: rep.load_total_24h, name: "Demand", type: "scatter", mode: "lines", line: {color: "#ffffff", width: 2.2} },
+    { x: hrs, y: rp.lmp_mean_24h, name: "Mean LMP ($/MWh)", type: "scatter", mode: "lines+markers", yaxis: "y2", line: {color: "#38bdf8", width: 2, dash: "dot"}, marker: {size: 4} }
+  ];
+  Plotly.newPlot("dispatchPlot", tracesDisp, {
+    ...LAYOUT_BASE, barmode: "relative",
+    xaxis: { ...LAYOUT_BASE.xaxis, title: "Hour of Day (Day " + rep.day_idx + ", Seed " + rep.seed + (rep.outage_line>=0 ? ", Outage L"+(rep.outage_line+1)+"@h"+rep.outage_start : "") + ")" },
+    yaxis: { ...LAYOUT_BASE.yaxis, title: "Power (MW)" },
+    yaxis2: { overlaying: "y", side: "right", title: "Mean LMP ($/MWh)", showgrid: false, color: "#38bdf8" },
+    legend: { orientation: "h", y: 1.15, font: {size: 10} }
+  }, {responsive: true, displayModeBar: false});
+
+  // 2. IEEE 30-Bus Spatial Network Map
+  const net = DATA.replay.network;
+  const edgeTraces = [];
+  for (let i = 0; i < net.from_bus.length; i++) {
+    const u = net.from_bus[i], v = net.to_bus[i];
+    const util = rp.line_util_peak_hour[i];
+    const isOut = (i === rep.outage_line);
+    const col = isOut ? "#ef4444" : (util >= 0.92 ? "#f97316" : (util >= 0.72 ? "#facc15" : "#475569"));
+    edgeTraces.push({
+      x: [net.bus_xy[u][0], net.bus_xy[v][0]], y: [net.bus_xy[u][1], net.bus_xy[v][1]],
+      mode: "lines", type: "scatter", hoverinfo: "text",
+      text: `Line ${i+1} (Bus ${u+1}-${v+1}): ${isOut ? "OUTAGED" : (util*100).toFixed(0)+"% util"}`,
+      line: { color: col, width: isOut ? 3 : (util>=0.92 ? 3.2 : 1.5), dash: isOut ? "dash" : "solid" },
+      showlegend: false
+    });
+  }
+  const nodeTrace = {
+    x: net.bus_xy.map(p => p[0]), y: net.bus_xy.map(p => p[1]),
+    mode: "markers+text", type: "scatter",
+    text: net.bus_xy.map((_, i) => String(i + 1)), textposition: "top center",
+    textfont: { size: 9, color: "#e2e8f0" },
+    hovertext: rp.lmp_bus_peak_hour.map((v, i) => `Bus ${i+1} | Peak LMP: $${v.toFixed(2)}/MWh | Daily Mean: $${rp.lmp_bus_mean[i].toFixed(2)}/MWh`),
+    hoverinfo: "text",
+    marker: {
+      size: 13, color: rp.lmp_bus_peak_hour, colorscale: "Viridis", showscale: true,
+      colorbar: { title: "$/MWh", len: 0.85, thickness: 12 },
+      line: { color: "#0f172a", width: 1.2 }
+    },
+    showlegend: false
+  };
+  Plotly.newPlot("gridPlot", [...edgeTraces, nodeTrace], {
+    ...LAYOUT_BASE, margin: { l: 16, r: 50, t: 16, b: 16 },
+    xaxis: { visible: false }, yaxis: { visible: false }
+  }, {responsive: true, displayModeBar: false});
+
+  // 3. Policy Cost & CVaR comparison
+  const polNames = ["Det-DA", "Reserve-DA", "Stoch-Exp-DA", "Stoch-CVaR-DA", "Perfect-Info"];
+  Plotly.newPlot("policyPlot", [
+    { x: polNames, y: polNames.map(p => rs.policies[p].cost/1000), name: "Mean Cost ($k/d)", type: "bar", marker: {color: "#38bdf8"} },
+    { x: polNames, y: polNames.map(p => rs.policies[p].cvar95/1000), name: "CVaR 95% Cost ($k/d)", type: "bar", marker: {color: "#f59e0b"} }
+  ], {
+    ...LAYOUT_BASE, barmode: "group",
+    yaxis: { ...LAYOUT_BASE.yaxis, title: "Daily System Cost ($ thousands)" },
+    legend: { orientation: "h", y: 1.12 }
+  }, {responsive: true, displayModeBar: false});
+
+  // 4. CVaR Frontier
+  Plotly.newPlot("frontierPlot", [
+    {
+      x: DATA.frontier.map(r => r.norm_cost/1000),
+      y: DATA.frontier.map(r => r.stress_cvar95/1000),
+      text: DATA.frontier.map(r => `&beta;=${r.beta.toFixed(2)} (Shed ${r.stress_shed} MWh)`),
+      mode: "lines+markers+text", textposition: "top right",
+      line: { color: "#10b981", width: 2.5 }, marker: { size: 9 }
+    }
+  ], {
+    ...LAYOUT_BASE,
+    xaxis: { ...LAYOUT_BASE.xaxis, title: "Normal Mean Cost ($k/day)" },
+    yaxis: { ...LAYOUT_BASE.yaxis, title: "Stress CVaR 95% Cost ($k/day)" }
+  }, {responsive: true, displayModeBar: false});
+
+  // 5. C++17 N-1 Scaling
+  Plotly.newPlot("cppN1Plot", [
+    { x: DATA.cpp.n1.map(r => r.net), y: DATA.cpp.n1.map(r => r.py_ms), name: "Python Oracle (ms)", type: "bar", marker: {color: "#ef4444"} },
+    { x: DATA.cpp.n1.map(r => r.net), y: DATA.cpp.n1.map(r => r.cpp_ms), name: "C++17 Core (ms)", type: "bar", marker: {color: "#10b981"},
+       text: DATA.cpp.n1.map(r => r.speedup + "x"), textposition: "outside" }
+  ], {
+    ...LAYOUT_BASE, barmode: "group",
+    yaxis: { ...LAYOUT_BASE.yaxis, type: "log", title: "Latency (ms, log)" },
+    legend: { orientation: "h", y: 1.12 }
+  }, {responsive: true, displayModeBar: false});
+
+  // 6. ADMM vs HiGHS
+  Plotly.newPlot("cppAdmmPlot", [
+    { x: DATA.cpp.admm.map(r => r.net), y: DATA.cpp.admm.map(r => r.py_ms), name: "Py ADMM Cold", type: "bar", marker: {color: "#64748b"} },
+    { x: DATA.cpp.admm.map(r => r.net), y: DATA.cpp.admm.map(r => r.cpp_cold_ms), name: "C++17 ADMM Cold", type: "bar", marker: {color: "#3b82f6"} },
+    { x: DATA.cpp.admm.map(r => r.net), y: DATA.cpp.admm.map(r => r.cpp_warm_ms), name: "C++17 ADMM Warm", type: "bar", marker: {color: "#10b981"} },
+    { x: DATA.cpp.admm.map(r => r.net), y: DATA.cpp.admm.map(r => r.highs_ms), name: "HiGHS LP Exact", type: "bar", marker: {color: "#f59e0b"} }
+  ], {
+    ...LAYOUT_BASE, barmode: "group",
+    yaxis: { ...LAYOUT_BASE.yaxis, type: "log", title: "Median Solve Time (ms, log)" },
+    legend: { orientation: "h", y: 1.14, font: {size: 10} }
+  }, {responsive: true, displayModeBar: false});
+}
+
+document.getElementById("regimeSel").addEventListener("change", renderAll);
+document.getElementById("policySel").addEventListener("change", renderAll);
+renderAll();
+</script>
+</body>
+</html>
